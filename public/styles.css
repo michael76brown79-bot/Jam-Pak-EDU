@@ -1333,6 +1333,15 @@ input.code-input {
 
 .footer > div + div { margin-top: 5px; }
 .footer-credit { color: rgba(255,255,255,0.64); }
+.footer-creator-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.footer-creator-link:hover .creator,
+.footer-creator-link:focus-visible .creator { text-decoration: underline; }
 .footer-owner-link {
   padding: 2px 4px;
   border: 0;

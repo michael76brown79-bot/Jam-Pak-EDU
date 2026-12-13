@@ -290,8 +290,28 @@ function footerHTML() {
   return `
     <footer class="footer">
       <div>&copy; 2025-2026 <span class="brand-name">Jam-Pak EDU</span> <span class="sep">|</span> All Rights Reserved</div>
-      <div class="footer-credit">Built by <span class="creator">Shantaye Williams</span> <span class="sep">|</span> <button class="footer-owner-link" type="button" data-owner-access-link>Owner</button></div>
+      <div class="footer-credit">Built by <button class="footer-creator-link" type="button" data-about-link><span class="creator">Shantaye Williams</span></button> <span class="sep">|</span> <button class="footer-owner-link" type="button" data-owner-access-link>Owner</button></div>
     </footer>`;
+}
+
+function renderAboutMe() {
+  app.innerHTML = `
+    <div class="page">
+      ${headerMini()}
+      <div class="inner-page">
+        <div class="inner-header">
+          <span class="inner-title">About Shantaye</span>
+          <button class="btn-back" id="aboutBackBtn">Back</button>
+        </div>
+        <div class="panel">
+          <p>Hi, I'm Shantaye Williams, the creator of Jam-Pak EDU. I'm building it to make learning more interactive for students in Jamaica, while learning software development along the way.</p>
+          <p class="status-note">My LinkedIn profile link will be added here soon.</p>
+        </div>
+      </div>
+    </div>
+    ${footerHTML()}`;
+
+  document.getElementById("aboutBackBtn").onclick = renderHome;
 }
 
 function renderGlobalLeaderboard() {
@@ -3486,6 +3506,12 @@ async function submitAnswer(answerPayload, clickedButton) {
 
 const linkedRoomCode = new URLSearchParams(window.location.search).get("room");
 document.addEventListener("click", (event) => {
+  const aboutLink = event.target.closest("[data-about-link]");
+  if (aboutLink) {
+    event.preventDefault();
+    renderAboutMe();
+    return;
+  }
   const ownerLink = event.target.closest("[data-owner-access-link]");
   if (!ownerLink) return;
   event.preventDefault();
