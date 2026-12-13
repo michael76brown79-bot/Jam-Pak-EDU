@@ -18,4 +18,9 @@ function shouldShowLeaderboard(session) {
   return session.showLeaderboard !== false;
 }
 
-module.exports = { createSession, createRoomCode, shouldShowLeaderboard };
+function shouldAdvanceRound(session, progress, playerHasAnswered) {
+  if (progress.timedOut) return true;
+  return session.waitForAllPlayers ? progress.everyoneAnswered : playerHasAnswered;
+}
+
+module.exports = { createSession, createRoomCode, shouldAdvanceRound, shouldShowLeaderboard };

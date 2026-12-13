@@ -108,6 +108,7 @@ On the first PostgreSQL startup, existing question and account JSON data is impo
 ## Features Included
 
 ✅ Multiplayer game hosting (room codes)
+✅ Multiplayer rounds advance at the timer deadline even if a player disconnects
 ✅ Solo study mode
 ✅ Teacher/Student accounts with school linking
 ✅ Question builder (owner access)

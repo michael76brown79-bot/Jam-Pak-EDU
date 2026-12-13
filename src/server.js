@@ -4,7 +4,7 @@ const crypto = require("crypto");
 const express = require("express");
 
 const { questions: seedQuestions } = require("./data/questions");
-const { createSession, createRoomCode, shouldShowLeaderboard } = require("./core/session");
+const { createSession, createRoomCode, shouldAdvanceRound, shouldShowLeaderboard } = require("./core/session");
 const { getNextQuestion } = require("./core/quizEngine");
 const {
   CROSS_GRADE_REVIEW_NOTE,
@@ -2023,7 +2023,7 @@ app.get("/api/session/:sessionId/next-question", asyncRoute(async (req, res) => 
 
     const progress = roundProgress(session);
     const hasAnswered = playerId ? session.currentRound.answeredPlayerIds.includes(playerId) : false;
-    const shouldAdvance = session.waitForAllPlayers ? progress.everyoneAnswered : hasAnswered;
+    const shouldAdvance = shouldAdvanceRound(session, progress, hasAnswered);
 
     if (shouldAdvance) {
       session.currentRound = null;

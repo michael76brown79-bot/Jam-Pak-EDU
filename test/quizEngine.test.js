@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { getEligibleQuestions } = require("../src/core/quizEngine");
-const { shouldShowLeaderboard } = require("../src/core/session");
+const { shouldAdvanceRound, shouldShowLeaderboard } = require("../src/core/session");
 const { applyLegacyQuestionReview } = require("../src/core/questionReview");
 const { createApprovedSchool, normalizeSchoolRequest } = require("../src/core/schoolRequests");
 const questionBank = require("../src/data/question-bank.json");
@@ -42,6 +42,13 @@ test("leaderboards are shown by default and can be disabled for a teacher quiz",
   assert.equal(shouldShowLeaderboard({}), true);
   assert.equal(shouldShowLeaderboard({ showLeaderboard: true }), true);
   assert.equal(shouldShowLeaderboard({ showLeaderboard: false }), false);
+});
+
+test("a multiplayer round advances at timeout even if a player has left", () => {
+  const sessionState = { waitForAllPlayers: true };
+  assert.equal(shouldAdvanceRound(sessionState, { timedOut: false, everyoneAnswered: false }, true), false);
+  assert.equal(shouldAdvanceRound(sessionState, { timedOut: true, everyoneAnswered: false }, true), true);
+  assert.equal(shouldAdvanceRound(sessionState, { timedOut: false, everyoneAnswered: true }, true), true);
 });
 
 test("legacy questions need review for cross-grade repeats, not missing explanations", () => {
