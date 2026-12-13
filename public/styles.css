@@ -1333,6 +1333,17 @@ input.code-input {
 
 .footer > div + div { margin-top: 5px; }
 .footer-credit { color: rgba(255,255,255,0.64); }
+.footer-owner-link {
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: rgba(255,255,255,0.4);
+  font: inherit;
+  font-size: 0.82em;
+  cursor: pointer;
+}
+.footer-owner-link:hover,
+.footer-owner-link:focus-visible { color: var(--gold); }
 
 .selected-pack-label {
   text-align: center;

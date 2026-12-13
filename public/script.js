@@ -290,7 +290,7 @@ function footerHTML() {
   return `
     <footer class="footer">
       <div>&copy; 2025-2026 <span class="brand-name">Jam-Pak EDU</span> <span class="sep">|</span> All Rights Reserved</div>
-      <div class="footer-credit">Built by <span class="creator">Shantaye Williams</span></div>
+      <div class="footer-credit">Built by <span class="creator">Shantaye Williams</span> <span class="sep">|</span> <button class="footer-owner-link" type="button" data-owner-access-link>Owner</button></div>
     </footer>`;
 }
 
@@ -721,7 +721,7 @@ function renderOwnerAccess() {
         </div>
         <div class="panel">
           <label class="field-label" for="ownerCode">Owner Access Code</label>
-          <input type="text" id="ownerCode" placeholder="Enter owner access code"/>
+          <input type="password" id="ownerCode" placeholder="Enter owner access code" autocomplete="current-password"/>
           <div id="ownerSetupWrap" class="hidden">
             <p class="status-note">No owner code found yet. Create one now (12+ characters).</p>
             <button class="btn-back btn-inline" id="ownerSetupBtn">Set Owner Code</button>
@@ -3485,6 +3485,12 @@ async function submitAnswer(answerPayload, clickedButton) {
 }
 
 const linkedRoomCode = new URLSearchParams(window.location.search).get("room");
+document.addEventListener("click", (event) => {
+  const ownerLink = event.target.closest("[data-owner-access-link]");
+  if (!ownerLink) return;
+  event.preventDefault();
+  renderOwnerAccess();
+});
 if (/^JAM\d{5}$/i.test(linkedRoomCode || "")) {
   renderJoin();
 } else {
