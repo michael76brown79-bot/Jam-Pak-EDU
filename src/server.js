@@ -25,7 +25,7 @@ const OWNER_ACCESS_CODE = String(process.env.OWNER_ACCESS_CODE || "").trim();
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 8;
 const ROOM_CODE_PATTERN = /^JAM\d{5}$/;
 const QUESTION_LIMIT_DEFAULT = 15;
-const QUESTION_TIME_LIMIT_MS_DEFAULT = 15000;
+const QUESTION_TIME_LIMIT_MS_DEFAULT = 20000;
 const MCQ_LABELS = ["a", "b", "c", "d"];
 const RESEND_API_KEY = String(process.env.RESEND_API_KEY || "").trim();
 const EMAIL_FROM = String(process.env.EMAIL_FROM || "JamPak EDU <onboarding@resend.dev>").trim();
@@ -2104,7 +2104,7 @@ app.post("/api/session/:sessionId/answer", asyncRoute(async (req, res) => {
   const session = sessions.get(req.params.sessionId);
   if (!session) return res.status(404).json({ error: "Session not found" });
 
-  const { questionId, selectedOptionId, answerText, answerBoolean, playerId } = req.body || {};
+  const { questionId, selectedOptionId, answerText, answerBoolean, playerId, timedOut } = req.body || {};
   const q = questionBank.find((x) => x.id === questionId);
   if (!q) return res.status(404).json({ error: "Question not found" });
 
@@ -2127,7 +2127,9 @@ app.post("/api/session/:sessionId/answer", asyncRoute(async (req, res) => {
   let pendingManualReview = false;
   let pointsDelta = 0;
 
-  if (type === "mcq") {
+  if (timedOut === true) {
+    isCorrect = false;
+  } else if (type === "mcq") {
     const hasServedRound = session.currentRound && session.currentRound.questionId === questionId;
     const correctOptionId = hasServedRound
       ? session.currentRound.correctOptionId

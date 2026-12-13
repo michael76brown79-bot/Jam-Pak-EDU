@@ -201,6 +201,7 @@ const gameState = {
   questionLimit: 15,
   questionNumber: 0,
   secondsLeft: 0,
+  answerSubmitted: false,
   waitPollTimer: null,
   countdownInterval: null
 };
@@ -273,6 +274,9 @@ function startCountdownTimer(initialSeconds) {
     }
     if (gameState.secondsLeft <= 0) {
       clearCountdownTimer();
+      if (!gameState.answerSubmitted && gameState.currentQuestion) {
+        submitAnswer({ timedOut: true });
+      }
     }
   }, 1000);
 }
@@ -3204,7 +3208,7 @@ function renderQuizShell() {
         <div class="quiz-meta">
           <span class="quiz-meta-item">${scoreLabel}: <strong id="scoreValue">0</strong></span>
           <span class="quiz-meta-item">Answered: <strong id="answeredValue">0</strong></span>
-          <span class="quiz-meta-item">Time Left: <strong id="timerValue">15s</strong></span>
+          <span class="quiz-meta-item">Time Left: <strong id="timerValue">20s</strong></span>
           ${playerBadge}
           <span class="quiz-meta-item" id="topicBadge">${escapeHTML(gameState.topic || "Live Questions")}</span>
         </div>
@@ -3268,7 +3272,8 @@ async function startQuiz({ sessionId, modeLabel, topic, playerId, playerName, av
   gameState.isMultiplayer = Boolean(isMultiplayer);
   gameState.questionLimit = 15;
   gameState.questionNumber = 0;
-  gameState.secondsLeft = 15;
+  gameState.secondsLeft = 20;
+  gameState.answerSubmitted = false;
 
   renderQuizShell();
   await loadNextQuestion();
@@ -3350,9 +3355,10 @@ async function loadNextQuestion() {
     }
 
     gameState.currentQuestion = data.question;
+    gameState.answerSubmitted = false;
     gameState.questionNumber = Number(data.questionNumber || gameState.questionNumber || 0);
     gameState.questionLimit = Number(data.questionLimit || gameState.questionLimit || 15);
-    const initialSeconds = Number(data.secondsLeft || 15);
+    const initialSeconds = typeof data.secondsLeft === "number" ? data.secondsLeft : 20;
     status.textContent = `Question ${gameState.questionNumber}/${gameState.questionLimit}`;
     prompt.textContent = data.question.prompt;
 
@@ -3400,8 +3406,9 @@ async function loadNextQuestion() {
 }
 
 async function submitAnswer(answerPayload, clickedButton) {
-  if (!gameState.currentQuestion) return;
+  if (!gameState.currentQuestion || gameState.answerSubmitted) return;
 
+  gameState.answerSubmitted = true;
   clearRevealTimer();
   clearCountdownTimer();
   const options = document.querySelectorAll(".quiz-option");
@@ -3461,7 +3468,7 @@ async function submitAnswer(answerPayload, clickedButton) {
         qaResult.textContent = "Answer saved for teacher review.";
         qaResult.className = "qa-result";
       } else {
-        const prefix = result.isCorrect ? "Correct!" : "Not quite.";
+        const prefix = answerPayload.timedOut ? "Time's up!" : result.isCorrect ? "Correct!" : "Not quite.";
         const pointsText = pointsDelta > 0 ? ` +${pointsDelta} points` : ` ${pointsDelta} points`;
         qaResult.textContent = `${prefix}${pointsText}`;
         qaResult.className = `qa-result ${result.isCorrect ? "correct" : "wrong"}`;
@@ -3480,7 +3487,7 @@ async function submitAnswer(answerPayload, clickedButton) {
       qaExplanation.textContent = revealAnswer && result.explanation ? result.explanation : "";
     }
     if (qaCard) qaCard.classList.add("flipped");
-    if (status) status.textContent = "Review the answer...";
+    if (status) status.textContent = answerPayload.timedOut ? "Time's up. Moving to the next question..." : "Review the answer...";
 
     const delayMs = result.waitingForOthers ? 1000 : 2400;
     if (result.waitingForOthers && status) {
@@ -3490,6 +3497,7 @@ async function submitAnswer(answerPayload, clickedButton) {
       loadNextQuestion();
     }, delayMs);
   } catch (error) {
+    gameState.answerSubmitted = false;
     const status = document.getElementById("quizStatus");
     if (status) status.textContent = error.message;
     options.forEach((button) => {
