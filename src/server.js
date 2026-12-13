@@ -11,6 +11,7 @@ const {
   findCrossGradeDuplicateIds,
   applyLegacyQuestionReview
 } = require("./core/questionReview");
+const { createApprovedSchool, normalizeSchoolRequest } = require("./core/schoolRequests");
 const database = require("./core/database");
 
 const app  = express();
@@ -211,6 +212,7 @@ function loadAccessControl(source) {
       teachers: Array.isArray(source.teachers) ? source.teachers : [],
       students: Array.isArray(source.students) ? source.students : [],
       schools: Array.isArray(source.schools) && source.schools.length ? source.schools : [...DEFAULT_JAMAICAN_SCHOOLS],
+      schoolRequests: Array.isArray(source.schoolRequests) ? source.schoolRequests : [],
       classes: Array.isArray(source.classes) ? source.classes : [],
       quizzes: Array.isArray(source.quizzes) ? source.quizzes : [],
       assignments: Array.isArray(source.assignments) ? source.assignments : [],
@@ -225,6 +227,7 @@ function loadAccessControl(source) {
         teachers: Array.isArray(saved.teachers) ? saved.teachers : [],
         students: Array.isArray(saved.students) ? saved.students : [],
         schools: Array.isArray(saved.schools) && saved.schools.length ? saved.schools : [...DEFAULT_JAMAICAN_SCHOOLS],
+        schoolRequests: Array.isArray(saved.schoolRequests) ? saved.schoolRequests : [],
         classes: Array.isArray(saved.classes) ? saved.classes : [],
         quizzes: Array.isArray(saved.quizzes) ? saved.quizzes : [],
         assignments: Array.isArray(saved.assignments) ? saved.assignments : [],
@@ -239,6 +242,7 @@ function loadAccessControl(source) {
     teachers: [],
     students: [],
     schools: [...DEFAULT_JAMAICAN_SCHOOLS],
+    schoolRequests: [],
     classes: [],
     quizzes: [],
     assignments: [],
@@ -795,6 +799,118 @@ app.get("/api/schools", (req, res) => {
   return res.json({ schools });
 });
 
+app.post("/api/school-requests", asyncRoute(async (req, res) => {
+  const result = normalizeSchoolRequest(req.body, {
+    schools: accessControl.schools,
+    requests: accessControl.schoolRequests
+  });
+  if (result.error) return res.status(400).json({ error: result.error });
+
+  accessControl.schoolRequests.push(result.request);
+  try {
+    await saveAccessControl(accessControl);
+  } catch (error) {
+    accessControl.schoolRequests = accessControl.schoolRequests.filter((item) => item.requestId !== result.request.requestId);
+    throw error;
+  }
+  return res.status(202).json({
+    ok: true,
+    message: "Request received. The school will not appear in sign-up until the owner verifies and approves it."
+  });
+}));
+
+app.get("/api/owner/school-requests", (req, res) => {
+  const auth = requireRole(req, res, ["owner"]);
+  if (!auth) return;
+  const requests = accessControl.schoolRequests
+    .filter((request) => request.status === "pending")
+    .sort((a, b) => a.createdAt - b.createdAt);
+  return res.json({ requests });
+});
+
+app.get("/api/owner/teacher-requests", (req, res) => {
+  const auth = requireRole(req, res, ["owner"]);
+  if (!auth) return;
+  const requests = accessControl.teachers
+    .filter((teacher) => teacher.approvalStatus === "pending")
+    .map((teacher) => ({
+      teacherId: teacher.teacherId,
+      name: teacher.name,
+      email: teacher.email,
+      schoolName: findSchoolById(teacher.schoolId)?.name || "School not found",
+      schoolId: teacher.schoolId,
+      teachingLevel: teacher.teachingLevel,
+      createdAt: teacher.createdAt,
+      emailVerifiedAt: teacher.emailVerifiedAt || null
+    }))
+    .sort((a, b) => a.createdAt - b.createdAt);
+  return res.json({ requests });
+});
+
+app.post("/api/owner/teachers/:teacherId/review", asyncRoute(async (req, res) => {
+  const auth = requireRole(req, res, ["owner"]);
+  if (!auth) return;
+  const status = String(req.body?.status || "");
+  if (!["approved", "rejected"].includes(status)) {
+    return res.status(400).json({ error: "Choose approved or rejected." });
+  }
+  const teacherIndex = accessControl.teachers.findIndex((teacher) =>
+    teacher.teacherId === req.params.teacherId && teacher.approvalStatus === "pending"
+  );
+  if (teacherIndex < 0) return res.status(404).json({ error: "Pending teacher request not found." });
+
+  const [teacher] = accessControl.teachers.splice(teacherIndex, 1);
+  if (status === "approved") {
+    teacher.approvalStatus = "approved";
+    teacher.approvedAt = Date.now();
+    accessControl.teachers.push(teacher);
+  }
+  try {
+    await saveAccessControl(accessControl);
+  } catch (error) {
+    accessControl.teachers = accessControl.teachers.filter((item) => item.teacherId !== teacher.teacherId);
+    accessControl.teachers.splice(teacherIndex, 0, teacher);
+    throw error;
+  }
+  return res.json({ ok: true, status });
+}));
+
+app.post("/api/owner/school-requests/:requestId/review", asyncRoute(async (req, res) => {
+  const auth = requireRole(req, res, ["owner"]);
+  if (!auth) return;
+  const status = String(req.body?.status || "");
+  if (!["approved", "rejected"].includes(status)) {
+    return res.status(400).json({ error: "Choose approved or rejected." });
+  }
+  const request = accessControl.schoolRequests.find((item) =>
+    item.requestId === req.params.requestId && item.status === "pending"
+  );
+  if (!request) return res.status(404).json({ error: "Pending school request not found." });
+
+  let approvedSchool = null;
+  if (status === "approved") {
+    const result = createApprovedSchool(request, accessControl.schools);
+    if (result.error) return res.status(409).json({ error: result.error });
+    approvedSchool = result.school;
+  }
+
+  const previousStatus = request.status;
+  request.status = status;
+  request.reviewedAt = Date.now();
+  if (approvedSchool) accessControl.schools.push(approvedSchool);
+  try {
+    await saveAccessControl(accessControl);
+  } catch (error) {
+    request.status = previousStatus;
+    delete request.reviewedAt;
+    if (approvedSchool) {
+      accessControl.schools = accessControl.schools.filter((school) => school.schoolId !== approvedSchool.schoolId);
+    }
+    throw error;
+  }
+  return res.json({ ok: true, status, school: approvedSchool });
+}));
+
 app.get("/api/schools/:schoolId/teachers", (req, res) => {
   const school = findSchoolById(req.params.schoolId);
   if (!school) return res.status(404).json({ error: "School not found" });
@@ -888,6 +1004,7 @@ app.post("/api/auth/teacher/register", asyncRoute(async (req, res) => {
     schoolId: school.schoolId,
     teachingLevel: normalizedTeachingLevel,
     passwordHash: hashSecret(password),
+    approvalStatus: "pending",
     createdAt: Date.now()
   };
   const verificationToken = createEmailVerification(teacher);
@@ -908,6 +1025,7 @@ app.post("/api/auth/teacher/register", asyncRoute(async (req, res) => {
     ok: true,
     emailSent,
     emailVerificationRequired: REQUIRE_EMAIL_VERIFICATION,
+    teacherApprovalRequired: true,
     teacher: { teacherId: teacher.teacherId, name: teacher.name, email: teacher.email, schoolId: teacher.schoolId, teachingLevel: teacher.teachingLevel }
   });
 }));
@@ -924,6 +1042,12 @@ app.post("/api/auth/teacher/login", (req, res) => {
   }
   if (emailVerificationRequired(teacher)) {
     return res.status(403).json({ error: "Please verify your email before signing in." });
+  }
+  if (teacher.approvalStatus === "pending") {
+    return res.status(403).json({ error: "Your teacher account is waiting for Jam-Pak EDU owner approval. Please contact your school administrator if you need help." });
+  }
+  if (teacher.approvalStatus === "rejected") {
+    return res.status(403).json({ error: "This teacher account was not approved. Please contact Jam-Pak EDU support." });
   }
   const accessToken = issueToken({ role: "teacher", teacherId: teacher.teacherId, teacherName: teacher.name });
   return res.json({

@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { getEligibleQuestions } = require("../src/core/quizEngine");
 const { shouldShowLeaderboard } = require("../src/core/session");
 const { applyLegacyQuestionReview } = require("../src/core/questionReview");
+const { createApprovedSchool, normalizeSchoolRequest } = require("../src/core/schoolRequests");
 const questionBank = require("../src/data/question-bank.json");
 const { questions: seedQuestions } = require("../src/data/questions");
 
@@ -94,4 +95,32 @@ test("the new Grade 5 and 6 English questions have matching fallback copies and 
     assert.equal(question.options.filter((option) => option.id === question.correctOptionId).length, 1);
     assert.ok(question.explanation.length >= 10);
   }
+});
+
+test("school additions stay pending until approved and reject duplicates", () => {
+  const schools = [{ schoolId: "sch_known", name: "Known Primary", parish: "Kingston", level: "primary" }];
+  const requests = [];
+  const payload = {
+    schoolName: "New Learning School",
+    parish: "Saint Andrew",
+    level: "primary",
+    requesterName: "Teacher Name",
+    requesterEmail: "teacher@example.com",
+    officialContact: "https://school.example"
+  };
+  const result = normalizeSchoolRequest(payload, { schools, requests }, 123);
+
+  assert.ok(result.request);
+  assert.equal(result.request.status, "pending");
+  assert.equal(schools.some((school) => school.name === payload.schoolName), false);
+  assert.equal(normalizeSchoolRequest(payload, {
+    schools,
+    requests: [result.request]
+  }).error, "A request for that school is already waiting for review.");
+  assert.equal(normalizeSchoolRequest({ ...payload, officialContact: "" }, { schools, requests }).error.length > 0, true);
+
+  const approved = createApprovedSchool(result.request, schools);
+  assert.equal(approved.school.name, payload.schoolName);
+  assert.equal(approved.school.parish, payload.parish);
+  assert.equal(createApprovedSchool(result.request, schools.concat(approved.school)).error, "That school is already listed.");
 });

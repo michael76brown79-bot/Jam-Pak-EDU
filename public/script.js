@@ -41,6 +41,10 @@ const BUILDER_SUBJECT_CHOICES = [
 const GRADE_LEVELS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"];
 const PRIMARY_GRADES = ["1", "2", "3", "4", "5", "6"];
 const HIGH_SCHOOL_GRADES = ["7", "8", "9", "10", "11"];
+const JAMAICAN_PARISHES = [
+  "Clarendon", "Hanover", "Kingston", "Manchester", "Portland", "Saint Andrew", "Saint Ann",
+  "Saint Catherine", "Saint Elizabeth", "Saint James", "Saint Mary", "Saint Thomas", "Trelawny", "Westmoreland"
+];
 const SUBJECT_CHOICES_BY_GRADE = {
   "1": ["Math", "English", "Social Studies", "Science"],
   "2": ["Math", "English", "Social Studies", "Science"],
@@ -869,6 +873,18 @@ async function renderTeacherRegister() {
           <input type="text" id="teacherRegSearch" placeholder="Search Jamaican school by name or parish"/>
           <label class="field-label" for="teacherRegSchool">Select School</label>
           <select id="teacherRegSchool">${schoolOptionsMarkup(schools, selectedSchool) || "<option value=''>No schools found</option>"}</select>
+          <button class="btn-back btn-inline" id="teacherSchoolRequestToggle" type="button">School not listed? Request an addition</button>
+          <div class="panel hidden" id="teacherSchoolRequestPanel">
+            <p class="status-note">Your request will stay private until the owner verifies and approves the school. Do not include student information.</p>
+            <label class="field-label" for="teacherRequestSchoolName">School name</label>
+            <input id="teacherRequestSchoolName" maxlength="120" placeholder="Official school name"/>
+            <label class="field-label" for="teacherRequestParish">Parish</label>
+            <select id="teacherRequestParish"><option value="">Choose parish</option>${JAMAICAN_PARISHES.map((parish) => `<option value="${parish}">${parish}</option>`).join("")}</select>
+            <label class="field-label" for="teacherRequestOfficialContact">Official school contact</label>
+            <input id="teacherRequestOfficialContact" maxlength="300" placeholder="School website, office phone, or official email"/>
+            <button class="btn-primary" id="teacherSchoolRequestSubmit" type="button">Send School Request</button>
+            <p class="status-note" id="teacherSchoolRequestStatus"></p>
+          </div>
           <button class="btn-primary btn-gold" id="teacherRegisterSubmitBtn">Create Teacher Account</button>
           <p class="status-note" id="teacherRegisterStatus"></p>
         </div>
@@ -877,6 +893,33 @@ async function renderTeacherRegister() {
     ${footerHTML()}`;
 
   document.getElementById("teacherRegisterBackBtn").onclick = renderTeacherAccess;
+  document.getElementById("teacherSchoolRequestToggle").onclick = () => {
+    document.getElementById("teacherSchoolRequestPanel").classList.toggle("hidden");
+  };
+  document.getElementById("teacherSchoolRequestSubmit").onclick = async () => {
+    const status = document.getElementById("teacherSchoolRequestStatus");
+    const requesterName = document.getElementById("teacherRegName").value.trim();
+    const requesterEmail = document.getElementById("teacherRegEmail").value.trim();
+    if (!requesterName || !requesterEmail) {
+      status.textContent = "Enter your name and email above so the owner can follow up.";
+      return;
+    }
+    const request = {
+      requesterName,
+      requesterEmail,
+      schoolName: document.getElementById("teacherRequestSchoolName").value.trim(),
+      parish: document.getElementById("teacherRequestParish").value,
+      level: document.getElementById("teacherRegLevel").value,
+      officialContact: document.getElementById("teacherRequestOfficialContact").value.trim()
+    };
+    status.textContent = "Sending request for review...";
+    try {
+      const result = await api("/api/school-requests", "POST", request);
+      status.textContent = result.message;
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  };
 
   document.getElementById("teacherRegLevel").onchange = async (event) => {
     teacherState.pendingTeachingLevel = event.target.value;
@@ -932,9 +975,8 @@ async function renderTeacherRegister() {
       teacherState.pendingSchoolId = schoolId;
       teacherState.pendingTeachingLevel = teachingLevel;
       status.textContent = result.emailSent
-        ? "Account created. Check your email to verify your account, then sign in."
-        : "Account created. Email delivery is not configured yet; you can sign in while verification is optional.";
-      setTimeout(() => renderTeacherAccess(), 500);
+        ? "Request received. Check your email for verification. The owner must also approve your teacher account before you can sign in."
+        : "Request received. The owner must verify your teacher status and approve your account before you can sign in.";
     } catch (error) {
       status.textContent = error.message;
     }
@@ -2090,11 +2132,48 @@ async function createHostLobby() {
   return session;
 }
 
-function renderQuestionBuilder() {
+async function renderQuestionBuilder() {
   if (!ownerState.accessToken) {
     renderOwnerAccess();
     return;
   }
+  let schoolRequests = [];
+  let schoolRequestError = "";
+  let teacherRequests = [];
+  let teacherRequestError = "";
+  try {
+    const result = await api("/api/owner/school-requests", "GET", null, ownerState.accessToken);
+    schoolRequests = result.requests || [];
+  } catch (error) {
+    schoolRequestError = error.message;
+  }
+  try {
+    const result = await api("/api/owner/teacher-requests", "GET", null, ownerState.accessToken);
+    teacherRequests = result.requests || [];
+  } catch (error) {
+    teacherRequestError = error.message;
+  }
+  const schoolRequestsHTML = schoolRequests.map((request) => `
+    <div class="tp-review-item" id="owner-school-request-${escapeHTML(request.requestId)}">
+      <div class="tp-review-question">${escapeHTML(request.schoolName)} (${escapeHTML(request.parish)})</div>
+      <div class="tp-review-answer">${escapeHTML(request.level)} school · Requested by ${escapeHTML(request.requesterName)} (${escapeHTML(request.requesterEmail)})</div>
+      <div class="tp-review-answer">Official contact supplied: ${escapeHTML(request.officialContact)}</div>
+      <p class="status-note">Verify the school and requester independently using an official school source before approving. Approval adds only the school to the sign-up list.</p>
+      <div class="tp-review-btns">
+        <button class="btn-primary owner-school-request-approve" data-requestid="${escapeHTML(request.requestId)}">Approve school</button>
+        <button class="btn-back owner-school-request-reject" data-requestid="${escapeHTML(request.requestId)}">Reject</button>
+      </div>
+    </div>`).join("");
+  const teacherRequestsHTML = teacherRequests.map((request) => `
+    <div class="tp-review-item" id="owner-teacher-request-${escapeHTML(request.teacherId)}">
+    <div class="tp-review-question">${escapeHTML(request.name)} — ${escapeHTML(request.schoolName)}</div>
+    <div class="tp-review-answer">${escapeHTML(request.email)} · ${escapeHTML(request.teachingLevel)} · Email ${request.emailVerifiedAt ? "verified" : "not verified"}</div>
+    <p class="status-note">Confirm this person's teacher role directly with the school using an independently found official contact. Email verification alone does not prove they are a teacher.</p>
+    <div class="tp-review-btns">
+      <button class="btn-primary owner-teacher-approve" data-teacherid="${escapeHTML(request.teacherId)}">Approve teacher</button>
+      <button class="btn-back owner-teacher-reject" data-teacherid="${escapeHTML(request.teacherId)}">Reject</button>
+    </div>
+    </div>`).join("");
   app.innerHTML = `
     <div class="page">
       ${headerMini()}
@@ -2113,6 +2192,16 @@ function renderQuestionBuilder() {
           <input type="text" id="otPassword" placeholder="Temporary password"/>
           <button class="btn-primary" id="otCreateTeacherBtn">Create Teacher</button>
           <p class="status-note" id="otStatus"></p>
+        </div>
+        <div class="panel">
+          <p class="section-heading">School Requests Awaiting Approval (${schoolRequests.length})</p>
+          <p class="status-note">${schoolRequestError ? escapeHTML(schoolRequestError) : "Requests stay out of student and teacher lists until you approve them."}</p>
+          ${schoolRequestsHTML || (!schoolRequestError ? `<p class="status-note">No pending school requests.</p>` : "")}
+        </div>
+        <div class="panel">
+          <p class="section-heading">Teacher Accounts Awaiting Approval (${teacherRequests.length})</p>
+          <p class="status-note">${teacherRequestError ? escapeHTML(teacherRequestError) : "New teacher accounts cannot use the Teacher Portal until you approve them."}</p>
+          ${teacherRequestsHTML || (!teacherRequestError ? `<p class="status-note">No pending teacher accounts.</p>` : "")}
         </div>
         <div class="panel">
           <label class="field-label" for="qbGrade">Grade Band</label>
@@ -2204,6 +2293,40 @@ function renderQuestionBuilder() {
     ownerState.accessToken = null;
     renderHome();
   };
+  document.querySelectorAll(".owner-school-request-approve, .owner-school-request-reject").forEach((button) => {
+    button.onclick = async () => {
+      const status = button.classList.contains("owner-school-request-approve") ? "approved" : "rejected";
+      button.disabled = true;
+      try {
+        await api(`/api/owner/school-requests/${encodeURIComponent(button.dataset.requestid)}/review`, "POST", { status }, ownerState.accessToken);
+        await renderQuestionBuilder();
+      } catch (error) {
+        button.disabled = false;
+        const row = document.getElementById(`owner-school-request-${button.dataset.requestid}`);
+        if (row) {
+          const message = row.querySelector(".status-note");
+          if (message) message.textContent = error.message;
+        }
+      }
+    };
+  });
+  document.querySelectorAll(".owner-teacher-approve, .owner-teacher-reject").forEach((button) => {
+    button.onclick = async () => {
+      const status = button.classList.contains("owner-teacher-approve") ? "approved" : "rejected";
+      button.disabled = true;
+      try {
+        await api(`/api/owner/teachers/${encodeURIComponent(button.dataset.teacherid)}/review`, "POST", { status }, ownerState.accessToken);
+        await renderQuestionBuilder();
+      } catch (error) {
+        button.disabled = false;
+        const row = document.getElementById(`owner-teacher-request-${button.dataset.teacherid}`);
+        if (row) {
+          const message = row.querySelector(".status-note");
+          if (message) message.textContent = error.message;
+        }
+      }
+    };
+  });
   document.getElementById("otCreateTeacherBtn").onclick = async () => {
     const name = document.getElementById("otName").value.trim();
     const email = document.getElementById("otEmail").value.trim();
